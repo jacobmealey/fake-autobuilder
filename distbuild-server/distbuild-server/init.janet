@@ -18,8 +18,8 @@
 	      "build"
 	      "package"
 	      "maintainer") :cmd)
-    :argument (<- (any (sequence (range "az" "AZ"))))
-    :main (sequence :command (any :argument))
+    :argument (<- (some (range "az" "AZ")) :args)
+    :main (sequence :command (any (sequence :s :argument)))
     })
 
 (def helptext
@@ -32,11 +32,11 @@
   [commandstring]
   (def command (peg/match command-peg commandstring))
   (case (get command 0)
-    "help" :help
-     "maintainer" :maintainer
-     "package" :package
-     "build" :build
-     :unknown))
+    "help" { :base "help" }
+     "maintainer" { :base "maintainer" }
+     "package" { :base "package" }
+     "build" { :base "build" :args (array/slice command 1)}
+     { :base :unknown }))
 
 (defn list-maintainers
   `List all maintainers`
@@ -64,6 +64,14 @@
   (each builder (discover_builders conn)
     (print (builder :name) " -- " (builder :arch))))
 
+(defn handle-builders
+  `callback for handling builders argument`
+  [conn args]
+  (case (get args 0)
+    "list" (list-builders conn)
+    (print "Unexpected arg " (get args 0))))
+
+
 (defn main
   [& args]
   (def conn (pq/connect "postgresql://postgres:chinook@localhost?dbname=distbuild"))
@@ -72,9 +80,10 @@
     (prin ">> ")
     (flush)
     (def commandstring (resume repl))
-    (case (parse commandstring)
-      :help (print helptext)
-      :maintainer (list-maintainers conn)
-      :package (list-packages conn)
-      :build (list-builders conn)
-      (print "Unknown command, try help"))))
+    (let [command (parse commandstring)]
+      (case (get command :base)
+	"help" (print helptext)
+	"maintainer" (list-maintainers conn)
+	"package" (list-packages conn)
+	"build" (handle-builders conn (get command :args))
+	(print "Unknown command, try help")))))
