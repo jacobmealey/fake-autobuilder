@@ -18,7 +18,7 @@
 	      "build"
 	      "package"
 	      "maintainer") :cmd)
-    :argument (<- (some (range "az" "AZ")) :args)
+    :argument (<- (some (any (choice (range "az" "AZ") "_" (range "09")))) :args)
     :main (sequence :command (any (sequence :s :argument)))
     })
 
@@ -34,7 +34,7 @@
   (case (get command 0)
     "help" { :base "help" }
      "maintainer" { :base "maintainer" }
-     "package" { :base "package" }
+     "package" { :base "package" :args (array/slice command 1)}
      "build" { :base "build" :args (array/slice command 1)}
      { :base :unknown }))
 
@@ -64,13 +64,62 @@
   (each builder (discover_builders conn)
     (print (builder :name) " -- " (builder :arch))))
 
+(defn list-build-history
+  `List the history for a given builder`
+  [builder conn]
+  (print builder)
+  (each  build
+      (values
+       (pq/all conn
+	       `select packagae_name, b.build_duration from package_build
+                    natural join build b
+                    natural join builder
+                    natural join package p where builder."name" = $1;`
+	       builder))
+    (print "history for " builder
+	   " " (get build :packagae_name)
+	   " " (get build :build_duration))))
+
 (defn handle-builders
   `callback for handling builders argument`
   [conn args]
+  (def helptext
+    `usage:
+       list              List available builders
+       history [builder] Get the history of builder
+    `)
+  (print (get args 0))
   (case (get args 0)
     "list" (list-builders conn)
-    (print "Unexpected arg " (get args 0))))
+    "history" (if-let [builder (get args 1)]
+		      (list-build-history builder conn)
+		      (print helptext))
+    (print helptext)))
 
+(defn create-package
+  `Interactive prompt for creating a new package`
+  [conn]
+  (def repl (stream/lines (stream/make-stdin)))
+  (print "new package wizard")
+  (def packagename (if (not= (fiber/status repl) :dead)
+    ((prin "package name: ")
+     (flush)
+     (def packagename (resume repl))
+     packagename)
+    "Failed to acquire stdin"))
+  (print packagename))
+
+(defn handle-package
+  `callback for handling package argument` 
+  [conn args]
+  (def helptext
+    `usage:
+       create  Create a new package
+       list    List packages in the system`)
+  (case (get args 0)
+    "list" (list-packages conn)
+    "create" (create-package conn)
+    (print helptext)))
 
 (defn main
   [& args]
@@ -84,6 +133,6 @@
       (case (get command :base)
 	"help" (print helptext)
 	"maintainer" (list-maintainers conn)
-	"package" (list-packages conn)
+	"package" (handle-package conn (get command :args))
 	"build" (handle-builders conn (get command :args))
 	(print "Unknown command, try help")))))
