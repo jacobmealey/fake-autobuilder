@@ -14,13 +14,13 @@
 
 (def command-peg
   '{:command (<- (choice
-	      "help"
-	      "build"
-	      "package"
-	      "maintainer") :cmd)
+		  "help"
+		  "build"
+		  "package"
+		  "maintainer") :cmd)
     :argument (<- (some (any (choice (range "az" "AZ") "_" (range "09")))) :args)
     :main (sequence :command (any (sequence :s :argument)))
-    })
+   })
 
 (def helptext
   ``
@@ -33,10 +33,10 @@
   (def command (peg/match command-peg commandstring))
   (case (get command 0)
     "help" { :base "help" }
-     "maintainer" { :base "maintainer" }
-     "package" { :base "package" :args (array/slice command 1)}
-     "build" { :base "build" :args (array/slice command 1)}
-     { :base :unknown }))
+    "maintainer" { :base "maintainer" }
+    "package" { :base "package" :args (array/slice command 1)}
+    "build" { :base "build" :args (array/slice command 1)}
+    { :base :unknown }))
 
 (defn list-maintainers
   `List all maintainers`
@@ -92,11 +92,11 @@
   (case (get args 0)
     "list" (list-builders conn)
     "history" (if-let [builder (get args 1)]
-		      (list-build-history builder conn)
-		      (print helptext))
+		(list-build-history builder conn)
+		(print helptext))
     (print helptext)))
 
- 
+
 
 (defn user-prompt
   `prompt the user for input,  prompt is printed before the stream`
@@ -116,7 +116,7 @@
    returns an array of each field`
   [u-prompt]
   (string/split  " " (user-prompt u-prompt)))
-  
+
 
 (defn create-package
   `Interactive prompt for creating a new package`
@@ -162,7 +162,7 @@
   (each pkg-info 
       (values
        (pq/all conn
-       `select m.email, pa.architecture, p.needs_build   from package p
+	       `select m.email, pa.architecture, p.needs_build   from package p
 	    natural join package_maintainer pm
 	    natural join maintainer m 
 	    natural join packager_arch pa
@@ -174,8 +174,8 @@
   (print "Maintainer: " (all-info :email))
   (print "Architectures: " (string/join (all-info :archs) " "))
   (print "Needs build: " (if (= (all-info :needs-build) 1) "yes" "no")))
-  
-  
+
+
 (defn handle-package
   `callback for handling package argument` 
   [conn args]
