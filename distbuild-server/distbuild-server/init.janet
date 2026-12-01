@@ -55,7 +55,7 @@
   (each package 
       (values
        (pq/all conn "select * from package p;"))
-    (print (get package :packagae_name) ", " (get package :needs_build))))
+    (print (get package :package_name) ", " (get package :needs_build))))
 
 (defn list-builders
   `list all builders`
@@ -71,13 +71,13 @@
   (each  build
       (values
        (pq/all conn
-	       `select packagae_name, b.build_duration from package_build
+	       `select package_name, b.build_duration from package_build
                     natural join build b
                     natural join builder
                     natural join package p where builder."name" = $1;`
 	       builder))
     (print "history for " builder
-	   " " (get build :packagae_name)
+	   " " (get build :package_name)
 	   " " (get build :build_duration))))
 
 (defn handle-builders
@@ -96,30 +96,101 @@
 		      (print helptext))
     (print helptext)))
 
+ 
+
+(defn user-prompt
+  `prompt the user for input,  prompt is printed before the stream`
+  [u-prompt]
+  (def repl (stream/lines (stream/make-stdin)))
+  (let [input
+	(if (not= (fiber/status repl) :dead)
+	  (do
+	    (prin u-prompt " ")
+	    (flush)
+	    (resume repl))
+	  "Failed to acquire stdin")]
+    input))
+
+(defn user-prompt-many
+  `like user-prompt, but reads multiple white space delimited fields
+   returns an array of each field`
+  [u-prompt]
+  (string/split  " " (user-prompt u-prompt)))
+  
+
 (defn create-package
   `Interactive prompt for creating a new package`
   [conn]
   (def repl (stream/lines (stream/make-stdin)))
   (print "new package wizard")
-  (def packagename (if (not= (fiber/status repl) :dead)
-    ((prin "package name: ")
-     (flush)
-     (def packagename (resume repl))
-     packagename)
-    "Failed to acquire stdin"))
-  (print packagename))
+  # use -01- in the field so the prompts go in the right
+  # order. Probably a nicer way to do this, but it's good nuff.
+  (def pkg {:package-02-arch (user-prompt-many "Architecture(s):")
+	    :package-01-name (user-prompt "Package Name:")
+	    :package-03-maintainer (user-prompt "Maintainer:")})
+  (pq/exec conn `begin transaction;`)
+  (pq/exec conn
+	   `insert into package(package_name, needs_build) values($1, 0);`
+	   (get pkg :package-01-name))
+  (each arch (pkg :package-02-arch)
+    (pq/exec conn
+	     `insert into packager_arch values(
+		(select package_id from package where package_name=$1),
+		$2
+	    );`
+	     (get pkg :package-01-name)
+	     arch))
+  (pq/exec conn
+	   `insert into package_maintainer values(
+                (select maintainer_id from maintainer where email=$1),
+                (select package_id from package where package_name=$2),
+                CURRENT_DATE,
+                NULL);`
+	   (get pkg :package-03-maintainer)
+	   (get pkg :package-01-name))
+  (pq/exec conn
+	   `commit;`)
+  pkg)
 
+
+(defn package-info
+  `List of information for a specific package`
+  [conn package-name]
+  (print "Info for " package-name)
+
+  (def all-info @{:email "" :needs_build 0 :archs @[] })
+  (each pkg-info 
+      (values
+       (pq/all conn
+       `select m.email, pa.architecture, p.needs_build   from package p
+	    natural join package_maintainer pm
+	    natural join maintainer m 
+	    natural join packager_arch pa
+	    where p.package_name  = $1;` package-name))
+    (do
+      (put all-info :email (get pkg-info :email))
+      (put all-info :needs_build (pkg-info :needs-build))
+      (put all-info :archs (array/push (or (all-info :archs) @[]) (pkg-info :architecture)))))
+  (print "Maintainer: " (all-info :email))
+  (print "Architectures: " (string/join (all-info :archs) " "))
+  (print "Needs build: " (if (= (all-info :needs-build) 1) "yes" "no")))
+  
+  
 (defn handle-package
   `callback for handling package argument` 
   [conn args]
   (def helptext
     `usage:
-       create  Create a new package
-       list    List packages in the system`)
+       create         Create a new package
+       list           List packages in the system
+       info [package] Show info about a specific package`)
   (case (get args 0)
     "list" (list-packages conn)
-    "create" (create-package conn)
-    (print helptext)))
+    "create" (let [pkg (create-package conn)]
+	       (do
+		 (print (get pkg :package-01-name))
+		 (print (string/join (get pkg :package-02-arch) " "))))
+    "info" (package-info conn (get args 1))))
 
 (defn main
   [& args]
