@@ -190,7 +190,8 @@
 	       (do
 		 (print (get pkg :package-01-name))
 		 (print (string/join (get pkg :package-02-arch) " "))))
-    "info" (package-info conn (get args 1))))
+    "info" (package-info conn (get args 1))
+    (print helptext)))
 
 (defn main
   [& args]
