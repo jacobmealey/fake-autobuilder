@@ -80,6 +80,21 @@
 	   " " (get build :package_name)
 	   " " (get build :build_duration))))
 
+(defn packages-need-build
+  `Returns a list of packages which need to be build`
+  [conn arch]
+  (def pkgs @[])
+  (each pkg
+      (values
+       (pq/all conn
+	    `select p.package_name from package p
+ 	     natural join packager_arch pa
+             where pa.architecture = $1 and needs_build = 1;` arch))
+    (do
+      (array/push pkgs pkg)
+      (print (pkg :package_name)))
+  pkgs))
+
 (defn handle-builders
   `callback for handling builders argument`
   [conn args]
@@ -91,6 +106,7 @@
   (print (get args 0))
   (case (get args 0)
     "list" (list-builders conn)
+    "needs" (packages-need-build conn (get args 1))
     "history" (if-let [builder (get args 1)]
 		(list-build-history builder conn)
 		(print helptext))
@@ -153,6 +169,7 @@
   pkg)
 
 
+
 (defn package-info
   `List of information for a specific package`
   [conn package-name]
@@ -169,12 +186,24 @@
 	    where p.package_name  = $1;` package-name))
     (do
       (put all-info :email (get pkg-info :email))
-      (put all-info :needs_build (pkg-info :needs-build))
+      (put all-info :needs_build (pkg-info :needs_build))
       (put all-info :archs (array/push (or (all-info :archs) @[]) (pkg-info :architecture)))))
-  (print "Maintainer: " (all-info :email))
-  (print "Architectures: " (string/join (all-info :archs) " "))
-  (print "Needs build: " (if (= (all-info :needs-build) 1) "yes" "no")))
+    all-info)
 
+(defn print-package-info
+  `prints the results from package-info`
+  [pkg-info]
+  (print "Maintainer: " (pkg-info :email))
+  (print "Architectures: " (string/join (pkg-info :archs) " "))
+  (print "Needs build: "  (if (= (pkg-info :needs_build) 1) "yes" "no")))
+
+(defn build-package
+  `Build a specific package, or build all of them if package is 'all'`
+  [conn package]
+  (case package
+    "all" (pq/exec conn "update package set needs_build=1;")
+    nil (error "expected some package name")
+    (pq/exec conn "update package set needs_build=1 where package_name = $1;" package)))
 
 (defn handle-package
   `callback for handling package argument` 
@@ -190,7 +219,8 @@
 	       (do
 		 (print (get pkg :package-01-name))
 		 (print (string/join (get pkg :package-02-arch) " "))))
-    "info" (package-info conn (get args 1))
+    "info" (print-package-info (package-info conn (get args 1)))
+    "build" (build-package conn (get args 1))
     (print helptext)))
 
 (defn main
