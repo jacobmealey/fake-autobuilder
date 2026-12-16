@@ -1,0 +1,141 @@
+#+title: Distbuilder
+#+author: Jacob Mealey
+
+
+* README and Setup and usage
+
+This project requires Janet, and its package manager JPM. To install janet see
+[[https://github.com/janet-lang/janet#building]], to then install jpm see [[https://github.com/janet-lang/jpm#self-installation-bootstrapping][JPM
+github]]. If you are on Mac OS or certain Linux distributions these may or may not
+be available from your package manager. I should also note I have only tested
+these on Debian and Mac OS so YMMV on windows.
+
+You will also need [[https://www.postgresql.org/docs/current/libpq.html][libpq]] installed. With that you can install janet-pq library like so:
+
+Download the source code for this project from here  https://github.com/jacobmealey/fake-autobuilder
+
+#+begin_src
+$ jpm install pq
+#+end_src
+
+Create a new databases and populate it using sql/populate_data.sql
+
+You will then need to update credentials.janet to point your imported database
+for example on my machine it looks like this
+#+begin_src
+(def database-url "postgresql://postgres:chinook@localhost?dbname=distbuild")
+#+end_src
+because I set chinook as my postgress password at the beginning of the semester
+
+Then, from the distbuilder you can start it by running
+,#+begin_src
+$ jpm janet distbuild-server/init.janet
+#+end_src
+
+To which you should be greeted with:
+#+begin_src
+>>
+#+end_src
+
+This is the repl for interacting with the build server. to get started you can
+simply run =help= for getting started.
+
+** on packages
+You can see all the current packages in the system by running =package list= to
+which you should see something like:
+#+begin_src
+>> package list
+package, needs build
+firefox, 0
+gcc, 0
+python3, 0
+sqlite, 0
+#+end_src
+
+You can dig into a specific package with =package info=
+#+begin_src
+>> package info firefox
+Info for firefox
+Maintainer: dino-slide@bedrock.com
+Architectures: riscv64
+Needs build: no
+Build history:
+35 firefox riscv riscv64 SUCCESS 10
+29 firefox riscv riscv64 SUCCESS 10
+23 firefox riscv riscv64 SUCCESS 10
+17 firefox riscv riscv64 SUCCESS 10
+#+end_src
+
+You can create a new package with =package create= which will walk you through
+the package creation process.
+
+you can delete package with =package delete=, and you can build a package with
+=package build <package name>= or =package build all= to build every package in
+the database.
+
+** On Maintainers
+You can list maintainers with  =maintainer list=, create maintainers with =maintainer create=
+and delete maintainers with =maintainer delete <email>=.
+
+* Design and  intent
+The Debian Linux buildd network is a vast network for facilitating the building
+and uploading of Debian packages. A package in Debian Linux is an individual
+piece of software, for example python3 or curl. Debian is a distributed,
+volunteer led organization and as such they do not have a single central way to
+build packages, instead they distribute the builds across a fleet of volunteer
+owned computers. The network is called the autobuilder network (from here it
+will be referred to as DAN). The goal of this project is to design an implement
+a similar distributed build service for soft - ware packages. This project is of
+particular interest to me because I maintain a few Debian pack- ages, and would
+like to better understand the systems I use. The DAN acts a central node, which
+users submit jobs to, and then the volunteer machines query the list of packages
+which need to be built. A package may be in the following states: needs build,
+is building, failed build or invalid. The first three are intuitive, but the
+final invalid may not be intu- itive, but typically is used for packages which
+are architecture specific. The users should be able to: submit builds, query the
+state of builds, cancel builds, and see historical data on builds for specific
+packages (status, time in queue, build times). The users should also be able to
+query the state of all the machines in the network. The machine software should
+be able to query the list of packages which need to built, and update the state
+of the build for that machine. A package is built by multiple machines, but only
+one for each architecture. A user is able to inspect the history of all the
+packages built either by a specific machine, for a specific architecture, or by
+a specific maintainer.
+
+It should be noted that this project is a model in the sense that we will not
+actually be building and software packages, as that is time consuming and
+expensive. The machine software will mostly be dummy data, sleeping for a few
+seconds between each state resulting in a random success / failure state.
+
+The project is built using PostgreSQL for the database. I would prefer to write
+the application code in Janet, a lisp-like programming language for which I am
+the Debian maintainer for.
+
+Below is an ER diagram of our model distributed build network in which there are
+seven tables, five tables for individual entities, and two for relationships.
+The primary entities are: maintainer, pack- age, architecture, builder and
+build. A maintainer may maintain multiple packages, but a package may only have
+exactly one maintainer. A package belongs to many architectures (i.e. x86, arm,
+aarch64, riscv, etc.), and conversely any architecture can have many packages it
+in. A builder is a particular instance of a machine which can build a package
+for a specific architecture, and builder may only build for one architecture but
+can perform many builds for many packages. The build ta- ble represents an
+individual instance of a single build for a single package on a single
+architecture. There are things I have omitted from this from for the sake of
+time, the primary being version man- agement. In a proper installation, we would
+also track version numbers and refuse new builds if a build for that version
+already exists.
+
+#+caption: Schema for our distbuild server
+[[/Users/jacobmealey/Desktop/Screenshot 2026-12-15 at 8.12.58 PM.png]]
+
+* Future Work
+This was my first time using Janet for more than a few lines of code, I have
+learned a lot about it and would like to refactor large amounts of this code to
+better fit the functional programming paradigm. I would also like to add better
+error handling, currently the errors presented to the user are the raw libpq
+error messages, which is a terrible user experience. I would also like to wire
+up actual dpkg-buildpackage usage, and build genuine debian packages. The
+program overall should be more robust.
+
+Another important aspect missing in this is the lack of roles and views, any user with db access can make anything happen. Ideally you would only want maintainers being able to kick off or change fields on items they manage, and have admins who can create new users and new architectures.
